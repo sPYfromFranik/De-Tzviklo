@@ -203,3 +203,10 @@ test('description and welcome are configured without exposing activation secret'
   assert.equal(h.state().profileV3,true);
 });
 
+
+test('schedule uses separate quote blocks for current, cancelled and clear rows',()=>{
+  const msg=f.message(date,[[720,810]],[[900,960]],[],now(600),true);
+  assert.match(msg,/<blockquote>🕯 12:00 - 13:30[^<]*<\/blockquote>/);
+  assert.match(msg,/<blockquote><s>🕯 15:00 - 16:00[^<]*<\/s><\/blockquote>/);
+  assert.match(f.message(date,[],null,[],now(600),false),/<blockquote>💡 Нема планових вимкнень!<\/blockquote>/);
+});
