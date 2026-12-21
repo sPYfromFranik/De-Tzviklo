@@ -111,7 +111,7 @@ const phrases = {
   ],
   today: ["Славайсу! Осьо маю свіжий графік на нинька.","Ади, принесли графік. Плануй, коли робити діла.","Йой, нинька знов будемо цвікло вичікувати."],
   todayClear: ["Фист, нинька жиєм з цвіклом!","Ану став усе заряджати, нинька не мають цвікла забирати.","Файно є, свічки нинька най відпочивают."],
-  quiet: ["Три днини підряд без вимкнень! Файно. Про дні з цвіклом більше не пишу, графік пильнуватиму раз на 2 години.","Три днини цвікло не чіпали. Перепочину й я: зазиратиму у графік раз на 2 години.","Цвікло вже три днини ґаздує без перерви. Най буде тихо, пильнуватиму раз на 2 години."],
+  quiet: ["Три днини без графіків вимкнень! Файно. Про дні з цвіклом більше не пишу, графік пильнуватиму раз на 2 години.","Три днини графіків вимкнень не було. Перепочину й я: зазиратиму у графік раз на 2 години.","Вже три днини без графіків вимкнень. Най буде тихо, пильнуватиму раз на 2 години."],
   resume: ["Ой, знову маємо вимкнення. Буду пильнувати графік кожні 10 хвилин!","Йой, свічки знов знадоблятьсі. Тепер зазиратиму в графік кожні 10 хвилин.","Таки не забули за нас. Вертаюсі до перевірок раз на 10 хвилин!"],
   snapshot: ["Ади, ось шо маємо.","Осьо, ґаздо, графік під руков.","Глянув, тримай, аби не загубив."]
 };
@@ -139,8 +139,12 @@ function plan(state, dates, now) {
   const next=JSON.parse(JSON.stringify(state)), events=[];
   next.days??={}; next.quiet??=false;
   const today=now.date, tomorrow=shift(today,1);
+  const checkedAt=epoch(today,now.minute);
+  // Start conservatively on upgrade; historical cancellations cannot be reconstructed.
+  next.lastOutageSeenAt??=checkedAt;
   // A dated plan with a non-empty interval resumes notifications.
   const outage = Object.entries(dates).some(([d,s])=>(d===today||d===tomorrow)&&s.length);
+  if (outage) next.lastOutageSeenAt=Math.max(next.lastOutageSeenAt,checkedAt);
   if (outage&&next.quiet) {
     events.push(pick(phrases.resume));
     next.quiet=false;
@@ -154,11 +158,10 @@ function plan(state, dates, now) {
     if (changed&&(!next.quiet||slots.length)) events.push(message(date,slots,prev?.slots,completed,now,!!prev));
     next.days[date]={slots,completed,hadOutage};
   }
-  // Only count dated, known plans, and only after their day has ended.
-  const three=[1,2,3].map(n=>next.days[shift(today,-n)]);
-  if (!next.quiet&&!outage&&three.every(x=>x&&x.slots.length===0&&x.completed.length===0&&!x.hadOutage)&&![today,tomorrow].some(d=>next.days[d]?.slots.length)) {
+  // Missing dates are not evidence of a clear schedule.
+  if (!next.quiet&&!outage&&Object.hasOwn(dates,today)&&checkedAt-next.lastOutageSeenAt>=72*60*60e3&&![today,tomorrow].some(d=>next.days[d]?.slots.length)) {
     next.quiet=true;
-    for(let i=events.length-1;i>=0;i--)if(events[i].includes("💡 Нема планових вимкнень!"))events.splice(i,1);
+    for(let i=events.length-1;i>=0;i--)if(events[i].includes("💡 Нема планових вимкнень!")&&!events[i].includes("<s>"))events.splice(i,1);
     events.push(pick(phrases.quiet));
   }
   for (const d of Object.keys(next.days)) if (d<shift(today,-4)) delete next.days[d];
