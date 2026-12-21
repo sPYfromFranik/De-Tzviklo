@@ -141,9 +141,9 @@ function message(date, slots, old, completed, now, update, snapshot=false) {
   const rows = [...effective.map(a=>({a,removed:false})), ...removed.map(a=>({a,removed:true}))].sort((x,y)=>x.a[0]-y.a[0]||Number(y.removed)-Number(x.removed)||x.a[1]-y.a[1]);
   for (const {a,removed} of rows) {
     const text=(a[1]<=cutoff&&!removed?"✔️":outageIcon(a[1]-a[0]))+" "+hhmm(a[0])+" - "+hhmm(a[1])+" ("+duration(a[1]-a[0])+")";
-    lines.push(removed?"<s>"+text+"</s>":text);
+    lines.push("<blockquote>"+(removed?"<s>"+text+"</s>":text)+"</blockquote>");
   }
-  if (!effective.length) lines.push("💡 Нема планових вимкнень!");
+  if (!effective.length) lines.push("<blockquote>💡 Нема планових вимкнень!</blockquote>");
   lines.push("","Разом: "+duration(total(effective)));
   return lines.join("\n");
 }
