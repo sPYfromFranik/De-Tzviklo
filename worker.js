@@ -144,7 +144,7 @@ function message(date, slots, old, completed, now, update, snapshot=false) {
     lines.push("<blockquote>"+(removed?"<s>"+text+"</s>":text)+"</blockquote>");
   }
   if (!effective.length) lines.push("<blockquote>💡 Нема планових вимкнень!</blockquote>");
-  lines.push("","Разом: "+duration(total(effective)));
+  if (effective.length) lines.push("","Разом: "+duration(total(effective)));
   return lines.join("\n");
 }
 function plan(state, dates, now) {
