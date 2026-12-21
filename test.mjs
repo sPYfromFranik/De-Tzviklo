@@ -30,12 +30,25 @@ test('cancelled outage never alerts; reschedule new interval',()=>{
   assert.equal(f.collectAlerts(s,time(705)).length,0);
   assert.match(f.collectAlerts(s,time(735))[0],/12:30 - 13:30/);
 });
-test('quiet mode and resumption',()=>{
-  let s={};
-  for(const d of ['2026-12-15','2026-12-16','2026-12-17'])s=f.plan(s,{[d]:[]},{date:d,minute:600}).next;
-  let p=f.plan(s,{[date]:[]},now(600));
-  assert.equal(p.next.quiet,true);assert.equal(p.events.length,1);
-  assert.equal(f.plan(p.next,{[date]:[[720,810]]},now(600)).next.quiet,false);
+test('quiet mode waits 72 hours after last outage schedule, even if cancelled',()=>{
+  const d='2026-12-15', tomorrow='2026-12-16';
+  let s=f.plan({}, {[d]:[],[tomorrow]:[[480,660]]},{date:d,minute:600}).next;
+  s=f.plan(s,{[d]:[],[tomorrow]:[[480,660]]},{date:d,minute:610}).next;
+  const last=s.lastOutageSeenAt;
+  s=f.plan(s,{[d]:[],[tomorrow]:[]},{date:d,minute:620}).next;
+  assert.equal(s.lastOutageSeenAt,last);
+  assert.equal(f.plan(s,{[date]:[]},now(609)).next.quiet,false);
+  assert.equal(f.plan(s,{},now(610)).next.quiet,false);
+  const p=f.plan(s,{[date]:[]},now(610));
+  assert.equal(p.next.quiet,true);
+  const resumed=f.plan(p.next,{[date]:[[720,810]]},now(620));
+  assert.equal(resumed.next.quiet,false);
+  assert.equal(resumed.next.lastOutageSeenAt,time(620));
+});
+test('fresh or upgraded state starts a conservative cooldown',()=>{
+  const p=f.plan({days:{}},{[date]:[]},now(600));
+  assert.equal(p.next.quiet,false);
+  assert.equal(p.next.lastOutageSeenAt,time(600));
 });
 test('cross-midnight restoration',()=>{
   let s=f.plan({}, {[date]:[[1380,1440]],'2026-12-19':[[600,660]]},now(1300)).next;
