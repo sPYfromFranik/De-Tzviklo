@@ -304,6 +304,7 @@ async function source(s) {
     if(cached.lastModified)headers["If-Modified-Since"]=cached.lastModified;
   }
   const r=await fetch(API,{headers,cache:"no-store",signal:AbortSignal.timeout(15000)});
+  s.lastHttpStatus=r.status;
   if(r.status===304&&cached?.data)return {...cached,etag:r.headers.get("ETag")||cached.etag,lastModified:r.headers.get("Last-Modified")||cached.lastModified};
   if(!r.ok) throw Object.assign(Error("Source HTTP "+r.status),{retryAfter:r.headers.get("Retry-After")});
   return {data:await r.json(),etag:r.headers.get("ETag"),lastModified:r.headers.get("Last-Modified")};
@@ -359,6 +360,7 @@ export default {
     return stub.fetch("https://internal/update",{method:"POST",body:await req.text()});
   }
 };
+const ownerCommands=[{command:"status",description:"Стан бота"},{command:"sleep",description:"Тихий режим"},{command:"awake",description:"Звичайний режим"}];
 const commands=[{command:"refresh",description:"Глянути свіжий графік"},{command:"invite",description:"Запросити до бота (власник)"},{command:"stop",description:"Відписатися (гість)"},{command:"help",description:"Шо вміє цей бот?"}];
 export class Monitor {
   constructor(ctx,env){this.ctx=ctx;this.env=env;this.tail=Promise.resolve();}
@@ -391,6 +393,7 @@ export class Monitor {
     const refresh=now>=(s.blockedUntil||0)&&(!s.nextPoll||s.nextPoll<=now);
     let events=[], sourceOk=!!s.lastSuccess&&!(s.blockedUntil>now);
     if(refresh){
+      s.lastPoll=now; s.lastHttpStatus=null;
       try{
         const cache=await source(s);
         now=Date.now();
@@ -405,6 +408,7 @@ export class Monitor {
         console.warn("Schedule check failed",err?.name||"Error");
         sourceOk=false;failedPoll(s,err,Date.now());
       }
+      console.log(JSON.stringify({event:"schedule_poll",at:new Date(s.lastPoll).toISOString(),mode:s.quiet?"quiet":"normal",httpStatus:s.lastHttpStatus,success:sourceOk,nextPoll:s.nextPoll,quietEligibleAt:s.lastOutageSeenAt==null?null:s.lastOutageSeenAt+72*60*MIN}));
     }
     now=Date.now();
     syncObserved(s,now);
@@ -424,8 +428,8 @@ export class Monitor {
     try{await this.flush(s);}catch(err){console.warn("Telegram delivery failed",err?.name||"Error");}
     await this.ctx.storage.setAlarm(nextWake(s,Date.now()));
     // Existing deployments get the new command menu without resetting their secrets or webhook.
-    if(!s.commandsV2){
-      try{await tg(this.env,"setMyCommands",{commands});s.commandsV2=true;await this.save(s);}
+    if(!s.commandsV3){
+      try{await tg(this.env,"setMyCommands",{commands});await tg(this.env,"setMyCommands",{scope:{type:"chat",chat_id:s.chat},commands:[...commands,...ownerCommands]});s.commandsV3=true;await this.save(s);}
       catch(err){console.warn("Telegram command menu update failed",err?.name||"Error");}
     }
     if(!s.profileV3){
@@ -477,6 +481,19 @@ export class Monitor {
       }
       s.lastUpdate=update.update_id;await this.save(s);
       if(command[0]==="/refresh")await this.check(s,chat);
+      else if(["/status","/sleep","/awake"].includes(command[0])){
+        if(chat!==s.chat)return new Response("OK");
+        const now=Date.now();
+        if(command[0]!=="/status"){
+          s.quiet=command[0]==="/sleep";
+          if(!s.quiet)s.lastOutageSeenAt=now;
+          s.nextPoll=Math.max(s.blockedUntil||0,nextPollSlot(now,s.quiet));
+          await this.save(s);await this.ctx.storage.setAlarm(nextWake(s,now));
+          console.log(JSON.stringify({event:"manual_mode",mode:s.quiet?"quiet":"normal",nextPoll:s.nextPoll}));
+        }
+        const stamp=t=>t?fmt.format(new Date(t)):"невідомо";
+        await this.send(chat,["Режим: "+(s.quiet?"тихий (2 години)":"звичайний (10 хвилин)"),"Остання перевірка: "+stamp(s.lastPoll),"Остання успішна: "+stamp(s.lastSuccess),"HTTP: "+(s.lastHttpStatus??"невідомо"),"Наступна перевірка: "+stamp(s.nextPoll),"Тихий режим не раніше: "+(s.quiet?"вже активний":stamp(s.lastOutageSeenAt==null?null:s.lastOutageSeenAt+72*60*MIN))].join("\n"));
+      }
       else if(command[0]==="/invite"&&chat===s.chat){
         const bot=await tg(this.env,"getMe",{});
         for(const code of Object.keys(s.invites))if(s.invites[code]<=Date.now())delete s.invites[code];
@@ -493,7 +510,7 @@ export class Monitor {
         await this.send(chat,welcome(chat===s.chat));
       }
       else if(command[0]==="/help"){
-        await this.send(chat,"Пильную чергу "+QUEUE+". Попереджу за 15 хвилин до вимкнення і за 5 хвилин по нім. /refresh — глянути графік зараз. "+(chat===s.chat?"/invite — запросити когось.":"/stop — відписатися."));
+        await this.send(chat,"Пильную чергу "+QUEUE+". Попереджу за 15 хвилин до вимкнення і за 5 хвилин по нім. /refresh — глянути графік зараз. "+(chat===s.chat?"/invite — запросити когось. /status — стан. /sleep — тихий режим. /awake — звичайний режим.":"/stop — відписатися."));
       }
       return new Response("OK");
     });
