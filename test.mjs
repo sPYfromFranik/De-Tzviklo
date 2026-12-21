@@ -210,3 +210,11 @@ test('schedule uses separate quote blocks for current, cancelled and clear rows'
   assert.match(msg,/<blockquote><s>🕯 15:00 - 16:00[^<]*<\/s><\/blockquote>/);
   assert.match(f.message(date,[],null,[],now(600),false),/<blockquote>💡 Нема планових вимкнень!<\/blockquote>/);
 });
+
+test('duration summary omitted for clear schedules, retained for completed outages',()=>{
+  for(const day of [date,'2026-12-19']){
+    assert.doesNotMatch(f.message(day,[],null,[],now(600),false),/Разом:/);
+    assert.doesNotMatch(f.message(day,[],[[720,810]],[],now(600),true),/Разом:/);
+  }
+  assert.match(f.message(date,[],null,[[480,540]],now(600),true),/Разом:/);
+});
