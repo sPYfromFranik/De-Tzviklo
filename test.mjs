@@ -59,14 +59,31 @@ test('no retrospective restoration from newly learned historical outage',()=>{
   const s=blank();f.syncObserved(s,time(812));
   assert.equal(f.collectAlerts(s,time(815)).length,0);
 });
-test('weekday, spacing and correct event-specific phrase family',()=>{
-  const cases=[[[[720,900]],'more'],[[[720,750]],'less'],[[[740,830]],'equal']];
+test('weekday, spacing and correct severity phrase family',()=>{
+  const cases=[
+    [[[720,900]],'light'],
+    [[[720,750]],'light'],
+    [[[740,830]],'light'],
+    [[[720,901]],'moderate'],
+    [[[720,930]],'moderate'],
+    [[[720,931]],'severe'],
+    [[[0,160],[240,400],[480,640]],'moderate'],
+    [[[0,161],[240,400],[480,640]],'severe']
+  ];
   for(const [slots,type] of cases){
     const msg=f.message(date,slots,[[720,810]],[],now(600),true);
     assert.ok(f.phrases[type].includes(msg.split('\n')[0]));
     assert.match(msg,/сьогодні, 18 грудня, п’ятниця\n\n/);
     assert.match(msg,/\n\nРазом:/);
   }
+  for(const [slots,type] of cases){
+    for(const day of [date,'2026-12-19']){
+      const msg=f.message(day,slots,null,[],now(600),false);
+      assert.ok(f.phrases[type].includes(msg.split('\n')[0]),type+' '+day);
+    }
+  }
+  const canceled=f.message(date,[[720,780]],[[720,960]],[],now(600),true);
+  assert.ok(f.phrases.light.includes(canceled.split('\n')[0]));
   const msg=f.message('2026-12-19',[],null,[],now(600),false);
   assert.ok(f.phrases.tomorrowClear.includes(msg.split('\n')[0]));
   assert.match(msg,/завтра, 19 грудня, субота/);
